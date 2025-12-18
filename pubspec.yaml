@@ -1,0 +1,48 @@
+name: flutter_application_8
+description: "A new Flutter project."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.9.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+  google_maps_flutter: ^2.5.0
+  geolocator: ^14.0.2
+  permission_handler: ^12.0.1
+  http: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  
+  assets:
+    - data/histories.json
+    - data/comments.json
+    - assets/avatar1.jpg
+    - assets/avatar2.jpg
+    - assets/avatar3.jpg
+    - assets/avatar4.jpg
+    - assets/avatar5.jpg
+    - assets/avatar6.jpg
+    - assets/history1.jpg
+    - assets/history2.jpg
+    - assets/history3.jpg
+    - assets/history4.jpg
+    - assets/history6.jpg
+    - assets/history7.jpg
+    - assets/history8.jpg
+    - assets/history9.jpg
+    - assets/history10.jpg
+    - assets/history11.jpg
+    - assets/history12.jpg
