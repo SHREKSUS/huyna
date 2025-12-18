@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'map_page.dart';
 
+// Кэш для комментариев
+List<CommentItem>? _cachedComments;
+
 class RecommendationPage extends StatefulWidget {
   const RecommendationPage({super.key});
 
@@ -15,6 +18,7 @@ class _RecommendationPageState extends State<RecommendationPage> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   GoogleMapController? _mapController;
   final List<GoogleMapController?> _recommendationMapControllers = [];
+  final List<bool> _mapInitialized = [false, false, false, false]; // Отслеживаем инициализацию карт
   bool _thingsToDoExpanded = true;
   bool _budgetExpanded = true;
   bool _ratingExpanded = true;
@@ -37,30 +41,75 @@ class _RecommendationPageState extends State<RecommendationPage> {
     super.initState();
     _recommendationMapControllers.addAll([null, null, null, null]);
     _loadComments();
+    // Ленивая загрузка карт: загружаем первую сразу, остальные с задержкой
+    _initializeMapsLazily();
+  }
+
+  void _initializeMapsLazily() {
+    // Загружаем первую карту сразу
+    if (mounted) {
+      setState(() {
+        _mapInitialized[0] = true;
+      });
+    }
+    // Остальные карты загружаем с задержками для оптимизации
+    for (int i = 1; i < _mapInitialized.length; i++) {
+      Future.delayed(Duration(milliseconds: 300 * i), () {
+        if (mounted && !_mapInitialized[i]) {
+          setState(() {
+            _mapInitialized[i] = true;
+          });
+        }
+      });
+    }
   }
   
   @override
   void dispose() {
+    // Останавливаем все контроллеры карт перед dispose
     _mapController?.dispose();
-    for (var controller in _recommendationMapControllers) {
-      controller?.dispose();
+    _mapController = null;
+    for (var i = 0; i < _recommendationMapControllers.length; i++) {
+      _recommendationMapControllers[i]?.dispose();
+      _recommendationMapControllers[i] = null;
     }
+    _recommendationMapControllers.clear();
     super.dispose();
   }
 
   Future<void> _loadComments() async {
+    // Используем кэш если доступен
+    if (_cachedComments != null) {
+      if (mounted) {
+        setState(() {
+          _comments = _cachedComments!;
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
     try {
       final String jsonString =
           await rootBundle.loadString('data/comments.json');
       final List<dynamic> jsonData = json.decode(jsonString);
-      setState(() {
-        _comments = jsonData.map((item) => CommentItem.fromJson(item)).toList();
-        _isLoading = false;
-      });
+      final loadedComments = jsonData.map((item) => CommentItem.fromJson(item)).toList();
+      
+      // Сохраняем в кэш
+      _cachedComments = loadedComments;
+      
+      if (mounted) {
+        setState(() {
+          _comments = loadedComments;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -220,26 +269,34 @@ class _RecommendationPageState extends State<RecommendationPage> {
                                         child: SizedBox(
                                           width: double.infinity,
                                           height: double.infinity,
-                                          child: GoogleMap(
-                                            onMapCreated: (controller) {
-                                              if (index < _recommendationMapControllers.length) {
-                                                _recommendationMapControllers[index] = controller;
-                                              }
-                                            },
-                                            initialCameraPosition: CameraPosition(
-                                              target: index < _recommendationLocations.length
-                                                  ? _recommendationLocations[index]
-                                                  : _lyonCenter,
-                                              zoom: 14.0,
-                                            ),
-                                            zoomControlsEnabled: false,
-                                            myLocationButtonEnabled: false,
-                                            mapToolbarEnabled: false,
-                                            scrollGesturesEnabled: false,
-                                            zoomGesturesEnabled: false,
-                                            tiltGesturesEnabled: false,
-                                            rotateGesturesEnabled: false,
-                                          ),
+                                          child: _mapInitialized[index]
+                                              ? GoogleMap(
+                                                  key: ValueKey('map_$index'),
+                                                  onMapCreated: (controller) {
+                                                    if (index < _recommendationMapControllers.length) {
+                                                      _recommendationMapControllers[index] = controller;
+                                                    }
+                                                  },
+                                                  initialCameraPosition: CameraPosition(
+                                                    target: index < _recommendationLocations.length
+                                                        ? _recommendationLocations[index]
+                                                        : _lyonCenter,
+                                                    zoom: 14.0,
+                                                  ),
+                                                  zoomControlsEnabled: false,
+                                                  myLocationButtonEnabled: false,
+                                                  mapToolbarEnabled: false,
+                                                  scrollGesturesEnabled: false,
+                                                  zoomGesturesEnabled: false,
+                                                  tiltGesturesEnabled: false,
+                                                  rotateGesturesEnabled: false,
+                                                )
+                                              : Container(
+                                                  color: Colors.grey[300],
+                                                  child: const Center(
+                                                    child: Icon(Icons.map, size: 40, color: Colors.grey),
+                                                  ),
+                                                ),
                                         ),
                                       ),
                                       Positioned(

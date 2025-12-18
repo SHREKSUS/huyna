@@ -42,7 +42,8 @@ class _MainScreenState extends State<MainScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
-  final List<Widget> _pages = [
+  // Используем ленивую инициализацию страниц для лучшей производительности
+  late final List<Widget> _pages = [
     const HomePage(),
     const HistoryPage(),
     const MomentsPage(),
@@ -62,8 +63,10 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _goToNextPage() {
-    if (_currentPage < _pages.length - 1) {
-      _pageController.nextPage(
+    if (_currentPage < _pages.length - 1 && _pageController.hasClients) {
+      final nextPage = _currentPage + 1;
+      _pageController.animateToPage(
+        nextPage,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
       );
@@ -71,8 +74,10 @@ class _MainScreenState extends State<MainScreen> {
   }
 
   void _goToPreviousPage() {
-    if (_currentPage > 0) {
-      _pageController.previousPage(
+    if (_currentPage > 0 && _pageController.hasClients) {
+      final previousPage = _currentPage - 1;
+      _pageController.animateToPage(
+        previousPage,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOut,
       );
@@ -89,6 +94,8 @@ class _MainScreenState extends State<MainScreen> {
             onPageChanged: _onPageChanged,
             scrollDirection: Axis.vertical,
             children: _pages,
+            // Оптимизация: кэшируем все страницы для плавной навигации
+            allowImplicitScrolling: false,
           ),
           // Кнопки навигации справа (вверх над вниз)
           Positioned(

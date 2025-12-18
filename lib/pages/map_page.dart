@@ -24,18 +24,54 @@ class _MapPageState extends State<MapPage> {
   @override
   void initState() {
     super.initState();
-    _searchFocusNode.addListener(() {
+    _searchFocusNode.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (!mounted) return;
+    final hasFocus = _searchFocusNode.hasFocus;
+    if (_showAutofill != hasFocus) {
       setState(() {
-        _showAutofill = _searchFocusNode.hasFocus;
+        _showAutofill = hasFocus;
       });
-    });
+    }
+  }
+
+  Future<void> _closePage() async {
+    // Закрываем autofill если открыт
+    if (_showAutofill && mounted) {
+      _searchFocusNode.unfocus();
+      await Future.delayed(const Duration(milliseconds: 50));
+    }
+    
+    // Освобождаем контроллер карты перед закрытием (особенно важно для веба)
+    if (_mapController != null && mounted) {
+      try {
+        _mapController!.dispose();
+      } catch (e) {
+        // Игнорируем ошибки при dispose
+      }
+      _mapController = null;
+    }
+    
+    // Небольшая задержка для веб-версии, чтобы ресурсы успели освободиться
+    await Future.delayed(const Duration(milliseconds: 100));
+    
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
   }
 
   @override
   void dispose() {
+    _searchFocusNode.removeListener(_onFocusChange);
+    _searchFocusNode.unfocus();
     _searchController.dispose();
     _searchFocusNode.dispose();
+    // Контроллер уже должен быть освобожден в _closePage
+    // Но на всякий случай освобождаем здесь тоже
     _mapController?.dispose();
+    _mapController = null;
     super.dispose();
   }
 
@@ -47,15 +83,24 @@ class _MapPageState extends State<MapPage> {
           // Background map
           GoogleMap(
             onMapCreated: (controller) {
-              _mapController = controller;
+              if (mounted) {
+                _mapController = controller;
+              } else {
+                controller.dispose();
+              }
             },
             initialCameraPosition: const CameraPosition(
               target: LatLng(45.764043, 4.835659), // Lyon coordinates
               zoom: 12.0,
             ),
-            myLocationEnabled: true,
+            myLocationEnabled: false, // Отключаем для лучшей производительности
             myLocationButtonEnabled: false,
             zoomControlsEnabled: false,
+            mapToolbarEnabled: false,
+            zoomGesturesEnabled: true,
+            scrollGesturesEnabled: true,
+            tiltGesturesEnabled: false,
+            rotateGesturesEnabled: true,
           ),
           // Search input box
           SafeArea(
@@ -94,18 +139,26 @@ class _MapPageState extends State<MapPage> {
                         ),
                         if (_showAutofill) ...[
                           Divider(height: 1, color: Colors.grey[300]),
-                          Container(
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
                             constraints: const BoxConstraints(maxHeight: 200),
                             child: ListView.builder(
                               shrinkWrap: true,
+                              physics: const ClampingScrollPhysics(),
                               itemCount: _autofillSuggestions.length,
                               itemBuilder: (context, index) {
                                 return ListTile(
-                                  title: Text(_autofillSuggestions[index]),
+                                  dense: true,
+                                  title: Text(
+                                    _autofillSuggestions[index],
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
                                   onTap: () {
-                                    _searchController.text =
-                                        _autofillSuggestions[index];
-                                    _searchFocusNode.unfocus();
+                                    if (mounted) {
+                                      _searchController.text =
+                                          _autofillSuggestions[index];
+                                      _searchFocusNode.unfocus();
+                                    }
                                   },
                                 );
                               },
@@ -126,7 +179,7 @@ class _MapPageState extends State<MapPage> {
             child: SafeArea(
               child: IconButton(
                 icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: _closePage,
                 style: IconButton.styleFrom(
                   backgroundColor: Colors.white,
                 ),

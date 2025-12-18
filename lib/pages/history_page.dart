@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 
+// Кэш для JSON данных
+List<HistoryItem>? _cachedHistories;
+
 class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
 
@@ -28,13 +31,33 @@ class _HistoryPageState extends State<HistoryPage>
   }
 
   Future<void> _loadHistories() async {
+    // Используем кэш если доступен
+    if (_cachedHistories != null) {
+      if (mounted) {
+        setState(() {
+          _histories = _cachedHistories!;
+          _isLoading = false;
+          _currentStage = 0;
+        });
+        if (_histories.isNotEmpty) {
+          _startProgressAnimation();
+        }
+      }
+      return;
+    }
+
     try {
       final String jsonString =
           await rootBundle.loadString('data/histories.json');
       final List<dynamic> jsonData = json.decode(jsonString);
+      final loadedHistories = jsonData.map((item) => HistoryItem.fromJson(item)).toList();
+      
+      // Сохраняем в кэш
+      _cachedHistories = loadedHistories;
+      
       if (mounted) {
         setState(() {
-          _histories = jsonData.map((item) => HistoryItem.fromJson(item)).toList();
+          _histories = loadedHistories;
           _isLoading = false;
           _currentStage = 0; // Сброс на первую страницу
         });
@@ -252,6 +275,7 @@ class _HistoryPageState extends State<HistoryPage>
                                     currentHistory.image,
                                     width: double.infinity,
                                     fit: BoxFit.cover,
+                                    cacheWidth: 800, // Кэшируем изображения с ограниченным размером для оптимизации
                                     errorBuilder: (context, error, stackTrace) {
                                       return Container(
                                         color: Colors.blue[100],

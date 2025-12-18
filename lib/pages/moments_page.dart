@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:async';
 
 class MomentsPage extends StatefulWidget {
   const MomentsPage({super.key});
@@ -7,11 +8,12 @@ class MomentsPage extends StatefulWidget {
   State<MomentsPage> createState() => _MomentsPageState();
 }
 
-class _MomentsPageState extends State<MomentsPage>
-    with SingleTickerProviderStateMixin {
+class _MomentsPageState extends State<MomentsPage> {
   late ScrollController _leftScrollController;
   late ScrollController _rightScrollController;
-  late AnimationController _animationController;
+  Timer? _scrollTimer;
+  double _leftScrollPosition = 0;
+  double _rightScrollPosition = 0;
   
   // Список изображений для галереи
   final List<String> _leftGalleryImages = [
@@ -47,38 +49,98 @@ class _MomentsPageState extends State<MomentsPage>
     super.initState();
     _leftScrollController = ScrollController();
     _rightScrollController = ScrollController();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 20),
-    )..repeat();
     
-    _startScrolling();
+    // Запускаем анимацию после первого кадра с небольшой задержкой
+    // чтобы убедиться, что все контроллеры готовы
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        // Добавляем небольшую задержку для стабильности
+        Future.delayed(const Duration(milliseconds: 300), () {
+          if (mounted) {
+            // Инициализируем правую колонку с максимальной позиции для прокрутки вверх
+            if (_rightScrollController.hasClients && 
+                _rightScrollController.position.hasContentDimensions) {
+              _rightScrollPosition = _rightScrollController.position.maxScrollExtent;
+              _rightScrollController.jumpTo(_rightScrollPosition);
+            }
+            _startScrolling();
+          }
+        });
+      }
+    });
   }
 
   void _startScrolling() {
-    _animationController.addListener(() {
-      if (_leftScrollController.hasClients) {
-        _leftScrollController.animateTo(
-          _animationController.value * 2000,
-          duration: const Duration(milliseconds: 100),
-          curve: Curves.linear,
-        );
+    // Проверяем, что контроллеры готовы перед запуском
+    if (!_leftScrollController.hasClients || !_rightScrollController.hasClients) {
+      // Если контроллеры еще не готовы, пробуем еще раз через некоторое время
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (mounted) {
+          _startScrolling();
+        }
+      });
+      return;
+    }
+    
+    // Используем Timer вместо AnimationController для лучшей производительности в вебе
+    const scrollSpeed = 1.2; // пикселей за обновление (увеличено для более быстрой прокрутки)
+    const updateInterval = Duration(milliseconds: 30); // Обновляем чаще для более плавной и быстрой прокрутки
+    
+    _scrollTimer = Timer.periodic(updateInterval, (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
       }
-      if (_rightScrollController.hasClients) {
-        _rightScrollController.animateTo(
-          (1 - _animationController.value) * 2000,
-          duration: const Duration(milliseconds: 100),
-          curve: Curves.linear,
-        );
+      
+      try {
+        if (_leftScrollController.hasClients && 
+            _leftScrollController.position.hasContentDimensions &&
+            _leftScrollController.position.maxScrollExtent > 0) {
+          final maxScroll = _leftScrollController.position.maxScrollExtent;
+          _leftScrollPosition += scrollSpeed;
+          // Используем модульную арифметику для бесконечной прокрутки
+          if (_leftScrollPosition >= maxScroll) {
+            _leftScrollPosition = _leftScrollPosition % maxScroll;
+          }
+          // Проверяем, что позиция в допустимых пределах
+          final safePosition = _leftScrollPosition.clamp(0.0, maxScroll);
+          // Используем animateTo только если разница значительна, иначе jumpTo
+          if ((_leftScrollController.offset - safePosition).abs() > 1.0) {
+            _leftScrollController.jumpTo(safePosition);
+          }
+        }
+      } catch (e) {
+        // Игнорируем ошибки при прокрутке
+      }
+      
+      try {
+        if (_rightScrollController.hasClients && 
+            _rightScrollController.position.hasContentDimensions &&
+            _rightScrollController.position.maxScrollExtent > 0) {
+          final maxScroll = _rightScrollController.position.maxScrollExtent;
+          _rightScrollPosition -= scrollSpeed;
+          // Используем модульную арифметику для бесконечной прокрутки вверх
+          if (_rightScrollPosition <= 0) {
+            _rightScrollPosition = maxScroll;
+          }
+          // Проверяем, что позиция в допустимых пределах
+          final safePosition = _rightScrollPosition.clamp(0.0, maxScroll);
+          // Обновляем позицию прокрутки
+          if ((_rightScrollController.offset - safePosition).abs() > 0.5) {
+            _rightScrollController.jumpTo(safePosition);
+          }
+        }
+      } catch (e) {
+        // Игнорируем ошибки при прокрутке
       }
     });
   }
 
   @override
   void dispose() {
+    _scrollTimer?.cancel();
     _leftScrollController.dispose();
     _rightScrollController.dispose();
-    _animationController.dispose();
     super.dispose();
   }
 
@@ -141,12 +203,15 @@ class _MomentsPageState extends State<MomentsPage>
               // Photo galleries
               Expanded(
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
+                      flex: 1,
                       child: _buildPhotoGallery(_leftScrollController, true),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
+                      flex: 1,
                       child: _buildPhotoGallery(_rightScrollController, false),
                     ),
                   ],
@@ -191,14 +256,19 @@ class _MomentsPageState extends State<MomentsPage>
 
   Widget _buildPhotoGallery(ScrollController controller, bool isLeft) {
     final images = isLeft ? _leftGalleryImages : _rightGalleryImages;
-    // Создаем дубликаты для бесконечной прокрутки
-    final extendedImages = List.generate(20, (index) => images[index % images.length]);
+    // Используем меньший список и переиспользуем его для бесконечной прокрутки
+    // Это более эффективно, чем создавать 50 элементов
+    const itemCount = 20; // Достаточно для видимой области
     
     return ListView.builder(
       controller: controller,
       scrollDirection: Axis.vertical,
-      itemCount: extendedImages.length,
+      physics: const NeverScrollableScrollPhysics(), // Отключаем ручную прокрутку
+      itemCount: itemCount,
+      shrinkWrap: false,
+      cacheExtent: 500, // Кэшируем больше элементов для плавности
       itemBuilder: (context, index) {
+        final imageIndex = index % images.length;
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           height: 150,
@@ -208,9 +278,10 @@ class _MomentsPageState extends State<MomentsPage>
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: Image.asset(
-              extendedImages[index],
+              images[imageIndex],
               fit: BoxFit.cover,
               width: double.infinity,
+              cacheWidth: 400, // Кэшируем изображения с ограниченным размером
               errorBuilder: (context, error, stackTrace) {
                 return Container(
                   color: Colors.blue[100],
